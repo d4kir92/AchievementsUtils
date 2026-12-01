@@ -249,9 +249,10 @@ loader:SetScript("OnEvent", function()
         ["icon"] = ICON,
         ["dbtab"] = AchievementsUtilsDB,
         ["dbkey"] = "SHOWMINIMAPBUTTON",
-        ["vTT"] = {{format("|T%d:16:16:0:0|t AchievementsUtils", ICON), "v" .. AchievementsUtils:GetAddonVersion()}, {AchievementsUtils:Trans("LID_LEFTCLICK"), AchievementsUtils:Trans("LID_OPENSETTINGS")}, {AchievementsUtils:Trans("LID_RIGHTCLICK"), AchievementsUtils:Trans("LID_HIDEMINIMAPBUTTON")}},
+        ["vTT"] = {{format("|T%d:16:16:0:0|t AchievementsUtils", ICON), "v" .. AchievementsUtils:GetAddonVersion()}, {AchievementsUtils:Trans("LID_LEFTCLICK"), AchievementsUtils:Trans("LID_OPENSETTINGS")}, {AchievementsUtils:Trans("LID_RIGHTCLICK"), AchievementsUtils:Trans("LID_OPENSETTINGS")}, {AchievementsUtils:Trans("LID_SHIFTRIGHTCLICK"), AchievementsUtils:Trans("LID_HIDEMINIMAPBUTTON")}},
         ["funcL"] = function() AchievementsUtils:ToggleSettings() end,
-        ["funcR"] = function()
+        ["funcR"] = function() AchievementsUtils:ToggleSettings() end,
+        ["funcSR"] = function()
             AchievementsUtils:SV(AchievementsUtilsDB, "SHOWMINIMAPBUTTON", false)
             AchievementsUtils:HideMMBtn("AchievementsUtils")
         end
