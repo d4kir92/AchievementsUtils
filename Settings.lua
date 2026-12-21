@@ -141,13 +141,13 @@ end
 
 local function BuildFooter()
     local footer = settings:AddFooter({
-        ["height"] = 26
+        ["height"] = 52
     })
 
     if footer == nil then return end
     local rebuild = AchievementsUtils:CreateButton("AchievementsUtilsRebuildIndex", footer)
     rebuild:SetSize(130, 22)
-    rebuild:SetPoint("RIGHT", footer, "RIGHT", 0, 0)
+    rebuild:SetPoint("TOPRIGHT", footer, "TOPRIGHT", 0, -2)
     rebuild:SetText(AchievementsUtils:Trans("LID_INDEXREBUILD"))
     rebuild:SetScript("OnClick", function() AchievementsUtils:BuildIndex(true) end)
     resetButton = AchievementsUtils:CreateButton("AchievementsUtilsResetPosition", footer)
@@ -156,9 +156,35 @@ local function BuildFooter()
     resetButton:SetText(AchievementsUtils:Trans("LID_RESETPOSITION"))
     resetButton:SetScript("OnClick", function() AchievementsUtils:ResetFramePosition() end)
     footerStatus = footer:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    footerStatus:SetPoint("LEFT", footer, "LEFT", 4, 0)
+    footerStatus:SetPoint("LEFT", footer, "TOPLEFT", 4, -13)
     footerStatus:SetPoint("RIGHT", resetButton, "LEFT", -6, 0)
     footerStatus:SetJustifyH("LEFT")
+    local discordUrl = "https://discord.gg/TZX4MkbKAe"
+    local discordLabel = footer:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    discordLabel:SetPoint("BOTTOMLEFT", footer, "BOTTOMLEFT", 4, 5)
+    discordLabel:SetText("Discord")
+    local discordBox = CreateFrame("EditBox", "AchievementsUtilsSettingsDiscord", footer, "InputBoxTemplate")
+    discordBox:SetPoint("LEFT", discordLabel, "RIGHT", 10, 0)
+    discordBox:SetSize(220, 20)
+    discordBox:SetAutoFocus(false)
+    discordBox:SetText(discordUrl)
+    if discordBox.SetCursorPosition then discordBox:SetCursorPosition(0) end
+    discordBox:SetScript("OnTextChanged", function(sel, userInput)
+        if userInput then
+            sel:SetText(discordUrl)
+            sel:HighlightText()
+        end
+    end)
+    discordBox:SetScript("OnEditFocusGained", function(sel)
+        sel:SetText(discordUrl)
+        sel:HighlightText()
+    end)
+    discordBox:SetScript("OnEditFocusLost", function(sel)
+        if sel:GetText() ~= discordUrl then sel:SetText(discordUrl) end
+        sel:HighlightText(0, 0)
+    end)
+    discordBox:SetScript("OnEscapePressed", function(sel) sel:ClearFocus() end)
+    discordBox:SetScript("OnEnterPressed", function(sel) sel:ClearFocus() end)
     local elapsed = 0
     footer:SetScript("OnUpdate", function(sel, delta)
         elapsed = elapsed + delta
