@@ -1,12 +1,48 @@
 local _, AchievementsUtils = ...
 local ICON = AchievementsUtils:GetAddonIcon()
-local DEFAULT_WIDTH = 540
+local DEFAULT_WIDTH = 700
 local DEFAULT_HEIGHT = 560
+local MIN_WIDTH = 580
+local MIN_HEIGHT = 300
 local STATUS_INTERVAL = 0.5
 local settings = nil
+local whatsNew = nil
+local whatsNewPending = false
 local widgets = {}
 local footerStatus = nil
 local resetButton = nil
+local rebuildButton = nil
+
+local CATEGORY_META = {
+    ["CATFRAME"] = {
+        ["icon"] = "Interface\\Icons\\INV_Misc_Book_07",
+        ["section"] = "LID_NAV_INTERFACE"
+    },
+    ["CATTABS"] = {
+        ["icon"] = "Interface\\Icons\\INV_Misc_Book_09",
+        ["section"] = "LID_NAV_INTERFACE"
+    },
+    ["CATTOOLTIP"] = {
+        ["icon"] = "Interface\\Icons\\INV_Misc_Note_02",
+        ["section"] = "LID_NAV_TOOLTIPS"
+    },
+    ["CATLINKS"] = {
+        ["icon"] = "Interface\\Icons\\INV_Scroll_03",
+        ["section"] = "LID_NAV_TOOLTIPS"
+    },
+    ["CATREMINDERS"] = {
+        ["icon"] = "Interface\\Icons\\Ability_Warrior_BattleShout",
+        ["section"] = "LID_NAV_ALERTS"
+    },
+    ["CATENCOUNTER"] = {
+        ["icon"] = "Interface\\Icons\\Ability_DualWield",
+        ["section"] = "LID_NAV_ALERTS"
+    },
+    ["CATAUTOTRACK"] = {
+        ["icon"] = "Interface\\Icons\\Ability_Tracking",
+        ["section"] = "LID_NAV_TRACKING"
+    },
+}
 
 local function ApplyDefaults()
     local db = AchievementsUtils:GetDB()
@@ -81,6 +117,7 @@ local function AddToggle(info)
         ["textFunc"] = function() return LabelFor(info) end,
         ["func"] = function(value)
             AchievementsUtils:SetOption(info.key, value)
+            if settings then settings:UpdateDependencies() end
             RefreshDependencies()
         end
     })
@@ -114,11 +151,17 @@ local function AddDropdown(info)
 end
 
 local function AddOption(info)
+    if info.key == "CATGENERAL" or info.key == "SHOWMINIMAPBUTTON" then return end
     if info.needsTrack == true and not AchievementsUtils:CanTrack() then return end
     if info.kind == "category" then
+        local meta = CATEGORY_META[info.key]
         settings:AddCategory({
             ["label"] = info.label,
-            ["key"] = info.key
+            ["key"] = info.key,
+            ["search"] = info.key,
+            ["level"] = 1,
+            ["navIcon"] = meta and meta.icon or "Interface\\Icons\\INV_Misc_Gear_01",
+            ["navSection"] = meta and meta.section or "LID_NAV_FEATURES"
         })
 
         return
@@ -126,38 +169,49 @@ local function AddOption(info)
 
     if info.kind == "toggle" then
         AddToggle(info)
-
-        return
-    end
-
-    if info.kind == "slider" then
+    elseif info.kind == "slider" then
         AddSlider(info)
-
-        return
+    elseif info.kind == "dropdown" then
+        AddDropdown(info)
     end
 
-    if info.kind == "dropdown" then AddDropdown(info) end
+    local widget = widgets[info.key]
+    if widget and info.parent then
+        local depth = 1
+        local cur = AchievementsUtils:GetOptionInfo(info.parent)
+        while cur and cur.parent do
+            depth = depth + 1
+            cur = AchievementsUtils:GetOptionInfo(cur.parent)
+        end
+
+        local parentKey = info.parent
+        settings:AddDependency(widget, function() return AchievementsUtils:IsEnabled(parentKey) end, depth)
+        if widgets[parentKey] then settings:AddRequirement(widget, widgets[parentKey]) end
+    end
 end
 
 local function BuildFooter()
     local footer = settings:AddFooter({
-        ["height"] = 24
+        ["height"] = 24,
+        ["showVersion"] = true
     })
 
     if footer == nil then return end
-    local rebuild = AchievementsUtils:CreateButton("AchievementsUtilsRebuildIndex", footer)
-    rebuild:SetSize(130, 22)
-    rebuild:SetPoint("RIGHT", footer, "RIGHT", 0, 0)
-    rebuild:SetText(AchievementsUtils:Trans("LID_INDEXREBUILD"))
-    rebuild:SetScript("OnClick", function() AchievementsUtils:BuildIndex(true) end)
+    rebuildButton = AchievementsUtils:CreateButton("AchievementsUtilsRebuildIndex", footer)
+    rebuildButton:SetSize(120, 22)
+    rebuildButton:SetPoint("LEFT", footer, "LEFT", 0, 0)
+    rebuildButton:SetText(AchievementsUtils:Trans("LID_INDEXREBUILD"))
+    rebuildButton:SetScript("OnClick", function() AchievementsUtils:BuildIndex(true) end)
+    if settings.SkinButton then settings:SkinButton(rebuildButton) end
     resetButton = AchievementsUtils:CreateButton("AchievementsUtilsResetPosition", footer)
-    resetButton:SetSize(130, 22)
-    resetButton:SetPoint("RIGHT", rebuild, "LEFT", -4, 0)
+    resetButton:SetSize(120, 22)
+    resetButton:SetPoint("LEFT", rebuildButton, "RIGHT", 4, 0)
     resetButton:SetText(AchievementsUtils:Trans("LID_RESETPOSITION"))
     resetButton:SetScript("OnClick", function() AchievementsUtils:ResetFramePosition() end)
+    if settings.SkinButton then settings:SkinButton(resetButton) end
     footerStatus = footer:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    footerStatus:SetPoint("LEFT", footer, "LEFT", 4, 0)
-    footerStatus:SetPoint("RIGHT", resetButton, "LEFT", -6, 0)
+    footerStatus:SetPoint("LEFT", resetButton, "RIGHT", 8, 0)
+    footerStatus:SetPoint("RIGHT", footer, "RIGHT", -60, 0)
     footerStatus:SetJustifyH("LEFT")
     local elapsed = 0
     footer:SetScript("OnUpdate", function(sel, delta)
@@ -168,26 +222,64 @@ local function BuildFooter()
     end)
 end
 
+local function TryShowWhatsNew()
+    if whatsNew == nil then return end
+    if InCombatLockdown and AchievementsUtils:CanAccessValue(InCombatLockdown()) and InCombatLockdown() == true then
+        whatsNewPending = true
+        return
+    end
+
+    whatsNewPending = false
+    whatsNew:ShowIfNew()
+end
+
 function AchievementsUtils:ToggleSettings()
     if settings then settings:Toggle() end
 end
 
 function AchievementsUtils:InitSettings()
+    local db = AchievementsUtils:GetDB()
+    AchievementsUtils:InitLanguage({
+        ["getDB"] = function() return AchievementsUtils:GetDB() end,
+        ["onChange"] = function()
+            if rebuildButton then rebuildButton:SetText(AchievementsUtils:Trans("LID_INDEXREBUILD")) end
+            if resetButton then resetButton:SetText(AchievementsUtils:Trans("LID_RESETPOSITION")) end
+        end
+    })
+    local design = AchievementsUtils:InitAddonDesign({
+        ["getDB"] = function() return AchievementsUtils:GetDB() end
+    })
+    local title = format("|T%d:16:16:0:0|t AchievementsUtils v%s", ICON, AchievementsUtils:GetAddonVersion())
     settings = AchievementsUtils:CreateUIWindow({
         ["name"] = "AchievementsUtilsSettings",
         ["pTab"] = {"CENTER"},
-        ["width"] = AchievementsUtils:GV(AchievementsUtils:GetDB(), "WINDOWWIDTH", DEFAULT_WIDTH),
-        ["height"] = AchievementsUtils:GV(AchievementsUtils:GetDB(), "WINDOWHEIGHT", DEFAULT_HEIGHT),
-        ["minWidth"] = 380,
-        ["minHeight"] = 260,
+        ["width"] = math.max(MIN_WIDTH, AchievementsUtils:GV(db, "WINDOWWIDTH", DEFAULT_WIDTH)),
+        ["height"] = math.max(MIN_HEIGHT, AchievementsUtils:GV(db, "WINDOWHEIGHT", DEFAULT_HEIGHT)),
+        ["minWidth"] = MIN_WIDTH,
+        ["minHeight"] = MIN_HEIGHT,
+        ["navigation"] = "pages",
+        ["navWidth"] = 192,
+        ["design"] = design,
         ["onResize"] = function(width, height)
             AchievementsUtils:SV(AchievementsUtils:GetDB(), "WINDOWWIDTH", width)
             AchievementsUtils:SV(AchievementsUtils:GetDB(), "WINDOWHEIGHT", height)
         end,
         ["getCollapsed"] = function(key) return GetCollapsed(key) end,
         ["setCollapsed"] = function(key, collapsed) SetCollapsed(key, collapsed) end,
-        ["title"] = format("|T%d:16:16:0:0|t AchievementsUtils v%s", ICON, AchievementsUtils:GetAddonVersion())
+        ["title"] = title
     })
+
+    db["WHATSNEW"] = db["WHATSNEW"] or {}
+    if AchievementsUtils.CreateUIWhatsNew then
+        whatsNew = AchievementsUtils:CreateUIWhatsNew({
+            ["name"] = "AchievementsUtilsWhatsNew",
+            ["title"] = title,
+            ["db"] = db["WHATSNEW"],
+            ["since"] = "2026-12-28",
+            ["getSettings"] = function() return settings end
+        })
+        AchievementsUtils.WhatsNew = whatsNew
+    end
 
     settings:SuspendLayout()
     settings:AddSearch()
@@ -195,8 +287,40 @@ function AchievementsUtils:InitSettings()
         AddOption(info)
     end
 
+    settings:AddCategory({
+        ["label"] = "LID_GENERAL",
+        ["key"] = "GENERAL",
+        ["search"] = "GENERAL",
+        ["level"] = 1,
+        ["navIcon"] = "Interface\\Icons\\Trade_Engineering",
+        ["navSection"] = "LID_NAV_ADDON"
+    })
+
+    settings:AddAddonGeneralSettings({
+        ["getDB"] = function() return AchievementsUtils:GetDB() end,
+        ["designAdded"] = "2026-12-28",
+        ["mmBtnName"] = "AchievementsUtils",
+        ["mmBtnKey"] = "SHOWMINIMAPBUTTON",
+        ["mmBtnDefault"] = AchievementsUtils:GetWoWBuild() ~= "RETAIL",
+        ["getMMBtn"] = function() return AchievementsUtils:GetOption("SHOWMINIMAPBUTTON") end,
+        ["setMMBtn"] = function(value)
+            AchievementsUtils:SetOption("SHOWMINIMAPBUTTON", value)
+            if value then
+                AchievementsUtils:ShowMMBtn("AchievementsUtils")
+            else
+                AchievementsUtils:HideMMBtn("AchievementsUtils")
+            end
+        end,
+        ["compAdded"] = "2026-12-28",
+        ["whatsNew"] = whatsNew,
+        ["whatsNewAdded"] = "2026-12-28"
+    })
+
     BuildFooter()
+    if AchievementsUtils.SetUIDesign then AchievementsUtils:SetUIDesign(design) end
+    if settings.ApplyDesign then settings:ApplyDesign() end
     settings:ResumeLayout()
+    settings:UpdateDependencies()
     RefreshDependencies()
 end
 
@@ -238,7 +362,13 @@ end
 
 local loader = CreateFrame("Frame", "AchievementsUtilsSettingsLoader")
 AchievementsUtils:RegisterEvent(loader, "PLAYER_LOGIN")
-loader:SetScript("OnEvent", function()
+loader:RegisterEvent("PLAYER_REGEN_ENABLED")
+loader:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_ENABLED" then
+        if whatsNewPending then TryShowWhatsNew() end
+        return
+    end
+
     AchievementsUtilsDB = AchievementsUtilsDB or {}
     AchievementsUtilsPCDB = AchievementsUtilsPCDB or {}
     ApplyDefaults()
@@ -249,6 +379,7 @@ loader:SetScript("OnEvent", function()
         ["icon"] = ICON,
         ["dbtab"] = AchievementsUtilsDB,
         ["dbkey"] = "SHOWMINIMAPBUTTON",
+        ["addoncompEnabled"] = AchievementsUtilsDB["ADDONCOMPARTMENT"] ~= false,
         ["vTT"] = {{format("|T%d:16:16:0:0|t AchievementsUtils", ICON), "v" .. AchievementsUtils:GetAddonVersion()}, {AchievementsUtils:Trans("LID_LEFTCLICK"), AchievementsUtils:Trans("LID_OPENSETTINGS")}, {AchievementsUtils:Trans("LID_RIGHTCLICK"), AchievementsUtils:Trans("LID_OPENSETTINGS")}, {AchievementsUtils:Trans("LID_SHIFTRIGHTCLICK"), AchievementsUtils:Trans("LID_HIDEMINIMAPBUTTON")}},
         ["funcL"] = function() AchievementsUtils:ToggleSettings() end,
         ["funcR"] = function() AchievementsUtils:ToggleSettings() end,
@@ -263,4 +394,5 @@ loader:SetScript("OnEvent", function()
     AchievementsUtils:AddSlash("achievementsutils", HandleSlash)
     AchievementsUtils:AddSlash("ach", HandleSearchSlash)
     if not AchievementsUtils:HasAchievementAPI() then AchievementsUtils:MSG(AchievementsUtils:Trans("LID_INDEXUNAVAILABLE")) end
+    C_Timer.After(2, TryShowWhatsNew)
 end)
